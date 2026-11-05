@@ -1,21 +1,26 @@
 ###############################################################################
-# Figure 1. Metabolic health classification under Definition A and
-# Definition B, overall and by BMI category
+# Figure 1. Prevalence and reclassification of metabolic health phenotypes
+# under Definition A and Definition B, by BMI category and in the total
+# population
 #
 # Data: oriGen Project, data release of July 2026. Individual participant
 # data are not included in this repository; they are available upon
 # specific request to the oriGen Project.
 #
 # Output (printed to the graphics device and console; no files are written):
-#   - Figure 1, panels a-e:
-#       (a) prevalence of metabolically healthy (MH) and metabolically
-#           unhealthy (MUH) participants under Definition A and
-#           Definition B, by BMI category and in the total population
-#       (b-e) reclassification of participants between definitions
-#           (alluvial plots): normal weight (b), overweight (c),
-#           obesity (d), and total population (e)
-#   - Console summaries: analytical sample sizes, prevalence of MH/MUH,
-#     and reclassification between definitions by BMI category
+#   - Figure 1, panels a-d: alluvial plots showing the proportion of
+#     metabolically healthy (MH) and metabolically unhealthy (MUH)
+#     participants under Definition A and Definition B, and their
+#     reclassification between definitions, among participants with
+#     normal weight (a), overweight (b), and obesity (c), and in the total
+#     population (d). Percentages are relative to each BMI stratum.
+#   - Console summaries (numbers reported in the Results):
+#       * analytical sample sizes
+#       * prevalence of MH/MUH by definition and BMI category
+#       * reclassification between definitions (2 x 2 tables)
+#       * percentage agreement and discordance (total and by direction)
+#       * Cohen's kappa with 95% CI (Fleiss, Cohen, and Everitt variance)
+#       * McNemar's test (chi-square with continuity correction)
 #
 # Definition A: harmonised metabolic syndrome criteria with Latin American
 #               waist-circumference cut-offs; MUH = 2 or more of 5 components
@@ -55,7 +60,8 @@ normalise_text <- function(x) {
   gsub("[[:space:]]+", " ", x)
 }
 
-# Converts yes/no responses (Spanish or English) to 1/0.
+# Converts yes/no responses (Spanish or English) to 1/0. normalise_text()
+# removes accents, so "SI" also covers the accented variant.
 # Responses that cannot be interpreted are set to NA.
 safe_bool <- function(x) {
   y <- normalise_text(x)
@@ -93,12 +99,12 @@ dat <- raw_data %>%
     GLUCOSE_RAW   = suppressWarnings(as.numeric(METABOLICOS.GLUCOSA)),
 
     # Self-reported diabetes and glucose-lowering treatment
-    diabetes                = safe_bool(HISTORIA_MEDICA.DIABETES),
-    diabetes_type1          = safe_bool(HISTORIA_MEDICA.DIABETES_TIPO1),
-    diabetes_type2          = safe_bool(HISTORIA_MEDICA.DIABETES_TIPO2),
-    glucose_lowering_oral   = safe_bool(HISTORIA_MEDICA.PASTILL_CONTROL_AZUCAR),
+    diabetes                 = safe_bool(HISTORIA_MEDICA.DIABETES),
+    diabetes_type1           = safe_bool(HISTORIA_MEDICA.DIABETES_TIPO1),
+    diabetes_type2           = safe_bool(HISTORIA_MEDICA.DIABETES_TIPO2),
+    glucose_lowering_oral    = safe_bool(HISTORIA_MEDICA.PASTILL_CONTROL_AZUCAR),
     glucose_lowering_insulin = safe_bool(HISTORIA_MEDICA.INSULINA_CONTROL_AZUCAR),
-    glucose_lowering_any    = safe_bool(HISTORIA_MEDICA.TRATAMIENTO_AZUCAR),
+    glucose_lowering_any     = safe_bool(HISTORIA_MEDICA.TRATAMIENTO_AZUCAR),
 
     # Antihypertensive and lipid-lowering treatment
     antihypertensive = safe_bool(HISTORIA_MEDICA.PASTILLAS_PRESION_ALTA),
@@ -337,267 +343,445 @@ stopifnot(
   sum(!is.na(dat$BMI_CATEGORY)) == nrow(dat)
 )
 
-# -- Strata ------------------------------------------------------------------
-
-strata <- list(
-  list(label = "Total",         df = dat),
-  list(label = "Normal weight", df = dat %>% filter(BMI_CATEGORY == "Normal weight")),
-  list(label = "Overweight",    df = dat %>% filter(BMI_CATEGORY == "Overweight")),
-  list(label = "Obesity",       df = dat %>% filter(BMI_CATEGORY == "Obesity"))
-)
-
-# -- Colours and axis labels ------------------------------------------------
-
-status_colours    <- c("MH" = "#6ABF69", "MUH" = "#F4A460")
-definition_labels <- c("A", "B")
-
-# -- Alluvial plot (Figure 1b-e) ----------------------------------------------
-# y axis: percentage of participants in the stratum (0-100).
-
-make_alluvial <- function(df) {
-
-  n_total <- nrow(df)
-
-  df_alluvial <- df %>%
-    mutate(
-      defA_status = if_else(defA_muh == 0L, "MH", "MUH"),
-      defB_status = if_else(defB_muh == 0L, "MH", "MUH")
-    ) %>%
-    count(defA_status, defB_status, name = "n") %>%
-    mutate(pct = 100 * n / n_total)   # unrounded, so the stack sums to 100
-
-  ggplot(df_alluvial,
-         aes(axis1 = defA_status, axis2 = defB_status, y = pct)) +
-    geom_alluvium(aes(fill = defA_status), alpha = 0.6, width = 1/3) +
-    geom_stratum(aes(fill = after_stat(stratum)), width = 1/3,
-                 color = "white", linewidth = 0.6) +
-    geom_text(stat = "stratum",
-              aes(label = after_stat(stratum)),
-              size = 4.2, fontface = "bold", color = "white") +
-    scale_x_discrete(
-      limits = c("defA_status", "defB_status"),
-      labels = definition_labels,
-      expand = c(0.25, 0.1)
-    ) +
-    scale_fill_manual(values = status_colours, guide = "none") +
-    scale_y_continuous(
-      breaks = seq(0, 100, by = 20),
-      expand = expansion(mult = c(0, 0.02))
-    ) +
-    labs(title = NULL, subtitle = NULL, x = NULL, y = "Participants (%)") +
-    theme_minimal(base_size = 12) +
-    theme(
-      axis.text.x        = element_text(size = 12, face = "bold", color = "gray20"),
-      axis.text.y        = element_text(size = 9,  color = "gray20"),
-      axis.title.y       = element_text(size = 10, angle = 90, margin = margin(r = 8)),
-      panel.grid.major.x = element_blank(),
-      panel.grid.minor   = element_blank(),
-      panel.grid.major.y = element_line(color = "gray90", linewidth = 0.3),
-      plot.background    = element_rect(fill = "white", color = NA),
-      panel.background   = element_rect(fill = "white", color = NA),
-      plot.margin        = margin(15, 25, 15, 25)
-    )
-}
-
-alluvial_plots <- lapply(strata, function(s) make_alluvial(s$df))
-names(alluvial_plots) <- vapply(strata, function(s) s$label, character(1))
-
-# -- Prevalence bar chart (Figure 1a) ----------------------------------------
+# =============================================================================
+# FIGURE SETTINGS
+# =============================================================================
 
 panel_order <- c("Normal weight", "Overweight", "Obesity", "Total")
 
-prevalence_data <- bind_rows(lapply(strata, function(s) {
-  df <- s$df
-  n  <- nrow(df)
-  bind_rows(
-    tibble(Stratum = s$label, Definition = "A", Status = "MH",  Pct = round(100 * sum(df$defA_muh == 0L) / n, 1)),
-    tibble(Stratum = s$label, Definition = "A", Status = "MUH", Pct = round(100 * sum(df$defA_muh == 1L) / n, 1)),
-    tibble(Stratum = s$label, Definition = "B", Status = "MH",  Pct = round(100 * sum(df$defB_muh == 0L) / n, 1)),
-    tibble(Stratum = s$label, Definition = "B", Status = "MUH", Pct = round(100 * sum(df$defB_muh == 1L) / n, 1))
-  )
-})) %>%
-  mutate(
-    Stratum    = factor(Stratum,    levels = panel_order),
-    Definition = factor(Definition, levels = c("A", "B")),
-    Status     = factor(Status,     levels = c("MH", "MUH"))
-  )
+strata <- list(
+  list(label = "Normal weight", df = dat %>% filter(BMI_CATEGORY == "Normal weight")),
+  list(label = "Overweight",    df = dat %>% filter(BMI_CATEGORY == "Overweight")),
+  list(label = "Obesity",       df = dat %>% filter(BMI_CATEGORY == "Obesity")),
+  list(label = "Total",         df = dat)
+)
+names(strata) <- vapply(strata, function(s) s$label, character(1))
 
-p_prevalence <- ggplot(prevalence_data,
-                       aes(x = Definition, y = Pct, fill = Status)) +
-  geom_col(position = position_dodge(width = 0.7), width = 0.6, color = "white") +
-  geom_text(
-    aes(label = format(Pct, trim = TRUE)),
-    position = position_dodge(width = 0.7),
-    vjust = -0.5, size = 4.2, fontface = "bold", color = "gray15"
-  ) +
-  facet_wrap(~ Stratum, nrow = 1, strip.position = "bottom") +
-  scale_x_discrete(labels = definition_labels) +
-  scale_fill_manual(values = status_colours, name = "Metabolic status") +
-  scale_y_continuous(
-    limits = c(0, 110),                      # headroom for bar labels
-    breaks = seq(0, 100, by = 20),
-    expand = expansion(mult = c(0, 0.02))
-  ) +
-  labs(title = NULL, x = NULL, y = "Participants (%)") +
-  theme_minimal(base_size = 11) +
-  theme(
-    strip.placement    = "outside",
-    strip.text         = element_text(face = "bold", size = 10, color = "gray20",
-                                      margin = margin(t = 5, b = 5)),
-    strip.background   = element_rect(fill = "gray95", color = NA),
-    axis.text.x        = element_text(size = 12, face = "bold", color = "gray20",
-                                      margin = margin(t = 4)),
-    axis.text.y        = element_text(size = 9,  color = "gray20"),
-    axis.title.y       = element_text(size = 10, angle = 90, margin = margin(r = 8)),
-    legend.title       = element_text(face = "bold", size = 10),
-    legend.text        = element_text(size = 9),
-    legend.position    = "bottom",
-    panel.spacing.x    = grid::unit(0.6, "lines"),
-    panel.grid.major.x = element_blank(),
-    panel.grid.minor   = element_blank(),
-    panel.grid.major.y = element_line(color = "gray90", linewidth = 0.4),
-    plot.background    = element_rect(fill = "white", color = NA),
-    panel.background   = element_rect(fill = "white", color = NA),
-    plot.margin        = margin(15, 20, 15, 20)
-  )
+status_colours    <- c("MH" = "#6ABF69", "MUH" = "#F4A460")
+definition_labels <- c("Definition A", "Definition B")
+panel_tags        <- c("a", "b", "c", "d")   # lower case, as requested by the journal
+
+# Placement of the label of each block according to its height (% of panel):
+#   >= two_line_threshold -> inside the block, on two lines ("MH" / "44.1%")
+#   >= one_line_threshold -> inside the block, on one line ("MH 4.2%"), smaller
+#   <  one_line_threshold -> outside the block (left of A / right of B)
+two_line_threshold <- 9
+one_line_threshold <- 3.5
+
+# Text sizes
+block_text_size <- 3.4   # MH/MUH label and % inside the blocks
+flow_text_size  <- 3.2   # % of discordant flows
+
+# Text colours
+block_text_colour    <- "white"   # labels inside the blocks
+flow_text_colour     <- "white"   # % of discordant flows
+external_text_colour <- "white"   # labels of small blocks drawn outside them
+# Note: external labels are drawn on a white background. If any block is
+# smaller than one_line_threshold, use external_text_colour <- "gray20" (or
+# lower one_line_threshold) so that the label remains visible.
+
+flow_label_gap <- 0.02   # horizontal gap (x units) between block edge and flow %
+block_width    <- 1/4    # width of the Definition A and B blocks
+top_margin     <- 12     # top margin of each panel (pt)
+
+fmt_pct <- function(x) paste0(formatC(x, format = "f", digits = 1), "%")
 
 # =============================================================================
-# COMPOSITE FIGURE 1 (panels a-e)
+# CROSS-CLASSIFICATION (A x B) BY STRATUM
 # =============================================================================
-# Layout: panel a spans the top row; each alluvial plot (b-e) sits below its
-# corresponding facet of panel a. Stratum labels are drawn once, below the
-# bottom row, and label each full column.
+
+cross_cells <- function(df) {
+  N <- nrow(df)
+  df %>%
+    mutate(
+      A = factor(if_else(defA_muh == 0L, "MH", "MUH"), levels = c("MH", "MUH")),
+      B = factor(if_else(defB_muh == 0L, "MH", "MUH"), levels = c("MH", "MUH"))
+    ) %>%
+    count(A, B, name = "n", .drop = FALSE) %>%
+    mutate(
+      N          = N,
+      pct        = 100 * n / N,      # unrounded, so the stack sums to 100
+      discordant = A != B
+    )
+}
+
+cells <- lapply(strata, function(s) cross_cells(s$df))
+
+# =============================================================================
+# ALLUVIAL PANEL WITH PERCENTAGES
+# =============================================================================
+# Label positions are taken from the built plot (layer_data), so they match
+# exactly the blocks and flows drawn by ggalluvial.
 #
-#   +-------------+-------------+-------------+-------------+
-#   | a)                                                    |
-#   +-------------+-------------+-------------+-------------+
-#   |     b)      |     c)      |     d)      |     e)      |
-#   +-------------+-------------+-------------+-------------+
-#   |Normal weight| Overweight  |   Obesity   |    Total    |
-#   +-------------+-------------+-------------+-------------+
-#   |            Metabolic status: MH / MUH                 |
-#   +-------------------------------------------------------+
+# Discordant flows (percentage only):
+#   A MH  -> B MUH : right of the Definition A block, at the centre of the flow
+#                    where it leaves Definition A.
+#   A MUH -> B MH  : left of the Definition B block, at the centre of the flow
+#                    where it reaches Definition B.
 
-# Adds the panel tag (a-e).
-add_panel_tag <- function(p, tag) {
-  p +
-    labs(tag = tag) +
-    theme(
-      plot.tag          = element_text(size = 14, face = "bold", color = "gray15"),
-      plot.tag.position = "topleft",
-      plot.margin       = margin(t = 12, r = 10, b = 8, l = 10)
+make_alluvial <- function(cel, stratum_label, panel_tag, show_y_axis) {
+
+  cel <- cel %>% mutate(Panel_label = stratum_label)
+
+  base_plot <- ggplot(cel, aes(axis1 = A, axis2 = B, y = pct)) +
+    geom_alluvium(aes(fill = A), alpha = 0.6, width = block_width) +
+    geom_stratum(aes(fill = after_stat(stratum)), width = block_width,
+                 color = "white", linewidth = 0.6)
+
+  # -- Block positions --
+  # suppressWarnings: ggalluvial warns "Some strata appear at multiple axes"
+  # because MH and MUH exist on both axes. This is expected.
+  block_data <- suppressWarnings(layer_data(base_plot, 2)) %>%
+    transmute(
+      x, ymin, ymax,
+      status = as.character(stratum),
+      height = ymax - ymin,
+      y_mid  = (ymin + ymax) / 2
+    ) %>%
+    mutate(
+      type = case_when(
+        height >= two_line_threshold ~ "two_lines",
+        height >= one_line_threshold ~ "one_line",
+        TRUE                         ~ "external"
+      ),
+      label = if_else(type == "two_lines",
+                      paste0(status, "\n", fmt_pct(height)),
+                      paste0(status, " ", fmt_pct(height))),
+      # External labels: left of A and right of B
+      x_lab = case_when(
+        type != "external" ~ x,
+        x < 1.5            ~ x - block_width / 2 - 0.03,
+        TRUE               ~ x + block_width / 2 + 0.03
+      ),
+      hjust = case_when(type != "external" ~ 0.5, x < 1.5 ~ 1, TRUE ~ 0)
     )
-}
 
-# Removes the y axis (shared scale; drawn only in the leftmost panel, which
-# also keeps the bottom panels aligned with the facets of panel a).
-drop_y_axis <- function(p) {
-  p + theme(
-    axis.title.y = element_blank(),
-    axis.text.y  = element_blank(),
-    axis.ticks.y = element_blank()
-  )
-}
+  # -- Discordant flow positions --
+  flow_layer <- suppressWarnings(layer_data(base_plot, 1))
+  # Each alluvium has one row at x = 1 (A) and one at x = 2 (B)
+  flows <- flow_layer %>%
+    arrange(alluvium, x) %>%
+    group_by(alluvium) %>%
+    summarise(
+      A       = as.character(stratum[x == 1]),
+      B       = as.character(stratum[x == 2]),
+      y_A     = (ymin[x == 1] + ymax[x == 1]) / 2,
+      y_B     = (ymin[x == 2] + ymax[x == 2]) / 2,
+      pct     = ymax[x == 1] - ymin[x == 1],
+      .groups = "drop"
+    ) %>%
+    filter(A != B, pct > 0) %>%
+    mutate(
+      label = fmt_pct(pct),
+      x_lab = if_else(A == "MH",
+                      1 + block_width / 2 + flow_label_gap,   # right of A
+                      2 - block_width / 2 - flow_label_gap),  # left of B
+      y_lab = if_else(A == "MH", y_A, y_B),
+      hjust = if_else(A == "MH", 0, 1)
+    )
 
-# Removes the facet strips from panel a (labels are drawn below the bottom row).
-drop_strips <- function(p) {
-  p + theme(
-    strip.text       = element_blank(),
-    strip.background = element_blank()
-  )
-}
-
-# Adds a grey stratum label below an alluvial plot, using the same strip
-# style as panel a.
-add_bottom_strip <- function(p, label) {
-  p_data <- p$data
-  p_data[["Panel_label"]] <- label
-  (p %+% p_data) +
+  base_plot +
+    geom_text(
+      data = block_data %>% filter(type == "two_lines"),
+      aes(x = x_lab, y = y_mid, label = label),
+      inherit.aes = FALSE,
+      size = block_text_size, fontface = "bold", color = block_text_colour,
+      lineheight = 0.9
+    ) +
+    geom_text(
+      data = block_data %>% filter(type == "one_line"),
+      aes(x = x_lab, y = y_mid, label = label),
+      inherit.aes = FALSE,
+      size = block_text_size * 0.75, fontface = "bold", color = block_text_colour
+    ) +
+    geom_text(
+      data = block_data %>% filter(type == "external"),
+      aes(x = x_lab, y = y_mid, label = label, hjust = hjust),
+      inherit.aes = FALSE,
+      size = block_text_size * 0.85, fontface = "bold", color = external_text_colour
+    ) +
+    geom_text(
+      data = flows,
+      aes(x = x_lab, y = y_lab, label = label, hjust = hjust),
+      inherit.aes = FALSE, vjust = 0.5,
+      size = flow_text_size, fontface = "bold", color = flow_text_colour
+    ) +
+    scale_x_discrete(
+      limits = c("A", "B"),
+      labels = definition_labels,
+      expand = c(0.25, 0.1)   # lateral margin for external labels
+    ) +
+    scale_fill_manual(values = status_colours, name = "Metabolic status",
+                      breaks = c("MH", "MUH")) +
+    scale_y_continuous(breaks = seq(0, 100, by = 20),
+                       expand = expansion(mult = c(0, 0.02))) +
+    coord_cartesian(ylim = c(0, 100), clip = "off") +
     facet_wrap(~ Panel_label, strip.position = "bottom") +
+    labs(
+      x   = NULL,
+      y   = if (show_y_axis) "Participants (%)" else NULL,
+      tag = panel_tag
+    ) +
+    theme_minimal(base_size = 12) +
     theme(
-      strip.placement  = "outside",
-      strip.text       = element_text(face = "bold", size = 15, color = "gray20",
-                                      margin = margin(t = 7, b = 7)),
-      strip.background = element_rect(fill = "gray95", color = NA),
-      panel.border     = element_blank()
+      axis.text.x        = element_text(size = 12, face = "bold", color = "gray20"),
+      axis.text.y        = if (show_y_axis) element_text(size = 10, color = "gray20") else element_blank(),
+      axis.title.y       = if (show_y_axis) element_text(size = 12, angle = 90, margin = margin(r = 8)) else element_blank(),
+      axis.ticks.y       = element_blank(),
+      panel.grid.major.x = element_blank(),
+      panel.grid.minor   = element_blank(),
+      panel.grid.major.y = element_line(color = "gray90", linewidth = 0.3),
+      plot.tag           = element_text(size = 14, face = "bold", color = "gray15"),
+      plot.tag.position  = "topleft",
+      strip.placement    = "outside",
+      strip.text         = element_text(face = "bold", size = 15, color = "gray20",
+                                        margin = margin(t = 7, b = 7)),
+      strip.background   = element_rect(fill = "gray95", color = NA),
+      plot.background    = element_rect(fill = "white", color = NA),
+      panel.background   = element_rect(fill = "white", color = NA),
+      plot.margin        = margin(t = top_margin, r = 10, b = 8, l = 10)
     )
 }
 
-p_a <- add_panel_tag(drop_strips(p_prevalence), "a)")
+# -- Panels a-d ---------------------------------------------------------------
 
-p_b <- add_panel_tag(
-  add_bottom_strip(alluvial_plots[["Normal weight"]], "Normal weight"), "b)")
+panels <- lapply(seq_along(panel_order), function(i) {
+  nm <- panel_order[i]
+  make_alluvial(
+    cel           = cells[[nm]],
+    stratum_label = nm,
+    panel_tag     = panel_tags[i],
+    show_y_axis   = (i == 1)
+  )
+})
+names(panels) <- panel_order
 
-p_c <- drop_y_axis(add_panel_tag(
-  add_bottom_strip(alluvial_plots[["Overweight"]],    "Overweight"),    "c)"))
+# -- Composite Figure 1: four panels in one row, single legend at the bottom --
 
-p_d <- drop_y_axis(add_panel_tag(
-  add_bottom_strip(alluvial_plots[["Obesity"]],       "Obesity"),       "d)"))
-
-p_e <- drop_y_axis(add_panel_tag(
-  add_bottom_strip(alluvial_plots[["Total"]],         "Total"),         "e)"))
-
-figure_layout <- "
-AAAA
-BCDE
-"
-
-figure_1 <- p_a + p_b + p_c + p_d + p_e +
-  plot_layout(design = figure_layout, heights = c(1, 1), guides = "collect") &
+figure_1 <- wrap_plots(panels, nrow = 1) +
+  plot_layout(guides = "collect") &
   theme(
     legend.position    = "bottom",
-    legend.box         = "horizontal",
     legend.title       = element_text(face = "bold", size = 14),
     legend.text        = element_text(size = 12),
     legend.key.size    = grid::unit(1.6, "lines"),
     legend.key.spacing = grid::unit(0.6, "lines"),   # requires ggplot2 >= 3.5.0
-    legend.margin      = margin(t = 10, b = 4),
-    plot.background    = element_rect(fill = "white", color = NA)
+    legend.margin      = margin(t = 6, b = 4)
   )
 
-# Text sizes are absolute (points). The published figure was rendered on a
-# 17 x 9.5 inch canvas at 300 dpi; other canvas sizes change the relative
-# size of the text.
-print(figure_1)
+# Text sizes are absolute (points); the relative size of the text depends on
+# the dimensions of the graphics device.
+# suppressWarnings: same expected ggalluvial message when drawing.
+suppressWarnings(print(figure_1))
 
-# -- Console summaries (numbers reported in the Results) ---------------------
+# =============================================================================
+# CONSOLE SUMMARIES (numbers reported in the Results)
+# =============================================================================
 
-fmt_np <- function(n, N) paste0(formatC(n, format = "d", big.mark = ","),
-                                " (", round(100 * n / N, 1), "%)")
+options(width = 200)   # wider console so that tables are not split
 
-# Prevalence of MH/MUH by definition and BMI category
-prevalence_summary <- bind_rows(lapply(strata, function(s) {
-  df <- s$df; N <- nrow(df)
+fmt_n  <- function(x) formatC(x, format = "d", big.mark = ",")
+fmt_np <- function(n, N) paste0(fmt_n(n), " (",
+                                formatC(100 * n / N, format = "f", digits = 1), "%)")
+
+# p values in journal format: two significant figures (at most four decimal
+# places), or "<0.0001".
+fmt_p_journal <- function(p) {
+  ifelse(is.na(p), NA_character_,
+  ifelse(p < 0.0001, "<0.0001",
+  ifelse(p < 0.001,  sprintf("%.4f", p),
+  ifelse(p < 0.01,   sprintf("%.4f", signif(p, 2)),
+  ifelse(p < 0.1,    sprintf("%.3f", signif(p, 2)),
+                     sprintf("%.2f", signif(p, 2)))))))
+}
+
+# Exact p value in scientific notation from log10(p). The log scale is used
+# because, with n ~ 95,000, p values are too small to be represented directly
+# (R would return 0 or "< 2.2e-16").
+fmt_p_scientific <- function(log10p) {
+  vapply(log10p, function(l) {
+    if (is.na(l)) return(NA_character_)
+    if (l > -4) return(formatC(10^l, format = "g", digits = 3))
+    expo <- floor(l)
+    mant <- 10^(l - expo)
+    if (mant >= 9.995) { mant <- 1; expo <- expo + 1 }
+    sprintf("%.2fe%d", mant, expo)
+  }, character(1))
+}
+
+# Cohen's kappa with 95% CI. Asymptotic variance of Fleiss, Cohen, and
+# Everitt (1969) for the CI; z test with the standard error under H0
+# (kappa = 0) for the p value.
+cohen_kappa <- function(tab) {
+  n  <- sum(tab)
+  p  <- tab / n
+  pr <- rowSums(p)          # Definition A margins
+  pc <- colSums(p)          # Definition B margins
+  po <- sum(diag(p))
+  pe <- sum(pr * pc)
+  k  <- (po - pe) / (1 - pe)
+  m  <- nrow(tab)
+
+  t1 <- 0
+  for (i in seq_len(m)) {
+    t1 <- t1 + p[i, i] * (1 - (pr[i] + pc[i]) * (1 - k))^2
+  }
+  t2 <- 0
+  for (i in seq_len(m)) for (j in seq_len(m)) {
+    if (i != j) t2 <- t2 + p[i, j] * (pc[i] + pr[j])^2
+  }
+  t2 <- t2 * (1 - k)^2
+  t3 <- (k - pe * (1 - k))^2
+  se <- sqrt((t1 + t2 - t3) / (n * (1 - pe)^2))
+
+  se0    <- sqrt((pe + pe^2 - sum(pr * pc * (pr + pc))) / (n * (1 - pe)^2))
+  z      <- k / se0
+  log10p <- (log(2) + pnorm(abs(z), lower.tail = FALSE, log.p = TRUE)) / log(10)
+  log10p <- min(log10p, 0)
+
+  list(kappa = k, se = se, lo = k - 1.96 * se, hi = k + 1.96 * se,
+       z = z, log10p = log10p, po = po)
+}
+
+# McNemar's test: chi-square with continuity correction (mcnemar.test
+# default). The statistic is taken from mcnemar.test and the p value is
+# recomputed on the log scale.
+mcnemar_log <- function(tab) {
+  mt     <- mcnemar.test(tab, correct = TRUE)
+  chi2   <- unname(mt$statistic)
+  df     <- unname(mt$parameter)
+  log10p <- pchisq(chi2, df = df, lower.tail = FALSE, log.p = TRUE) / log(10)
+  list(chi2 = chi2, df = df, log10p = log10p)
+}
+
+# -- Agreement statistics by stratum ------------------------------------------
+
+agreement <- bind_rows(lapply(panel_order, function(nm) {
+  cel <- cells[[nm]]
+  N   <- cel$N[1]
+  g   <- function(a, b) cel$n[cel$A == a & cel$B == b]
+
+  # Rows = Definition A, columns = Definition B
+  tab <- matrix(c(g("MH", "MH"),  g("MH", "MUH"),
+                  g("MUH", "MH"), g("MUH", "MUH")),
+                nrow = 2, byrow = TRUE,
+                dimnames = list(A = c("MH", "MUH"), B = c("MH", "MUH")))
+
+  kp <- cohen_kappa(tab)
+  mc <- mcnemar_log(tab)
+
   tibble(
-    Stratum  = s$label,
-    N        = N,
-    defA_MH  = fmt_np(sum(df$defA_muh == 0L), N),
-    defA_MUH = fmt_np(sum(df$defA_muh == 1L), N),
-    defB_MH  = fmt_np(sum(df$defB_muh == 0L), N),
-    defB_MUH = fmt_np(sum(df$defB_muh == 1L), N)
+    Stratum        = nm,
+    N              = N,
+    A_MH_n         = sum(tab["MH", ]),
+    A_MUH_n        = sum(tab["MUH", ]),
+    B_MH_n         = sum(tab[, "MH"]),
+    B_MUH_n        = sum(tab[, "MUH"]),
+    Both_MH        = tab["MH", "MH"],
+    A_MH_to_B_MUH  = tab["MH", "MUH"],
+    A_MUH_to_B_MH  = tab["MUH", "MH"],
+    Both_MUH       = tab["MUH", "MUH"],
+    Concordant_n   = tab["MH", "MH"] + tab["MUH", "MUH"],
+    Discordant_n   = tab["MH", "MUH"] + tab["MUH", "MH"],
+    Diff_MH_pp     = 100 * (sum(tab[, "MH"]) - sum(tab["MH", ])) / N,
+    Kappa          = kp$kappa,
+    Kappa_lo       = kp$lo,
+    Kappa_hi       = kp$hi,
+    Kappa_z        = kp$z,
+    Kappa_log10p   = kp$log10p,
+    McNemar_chi2   = mc$chi2,
+    McNemar_df     = mc$df,
+    McNemar_log10p = mc$log10p
   )
 }))
 
-# Reclassification between Definition A and Definition B by BMI category
-reclassification_summary <- bind_rows(lapply(strata, function(s) {
-  df <- s$df; N <- nrow(df)
-  both_mh      <- sum(df$defA_muh == 0L & df$defB_muh == 0L)
-  both_muh     <- sum(df$defA_muh == 1L & df$defB_muh == 1L)
-  a_mh_b_muh   <- sum(df$defA_muh == 0L & df$defB_muh == 1L)
-  a_muh_b_mh   <- sum(df$defA_muh == 1L & df$defB_muh == 0L)
-  tibble(
-    Stratum         = s$label,
-    N               = N,
-    Both_MH         = fmt_np(both_mh, N),
-    A_MH_to_B_MUH   = fmt_np(a_mh_b_muh, N),
-    A_MUH_to_B_MH   = fmt_np(a_muh_b_mh, N),
-    Both_MUH        = fmt_np(both_muh, N),
-    Concordance_pct = round(100 * (both_mh + both_muh) / N, 1)
-  )
-}))
+# Internal check: the four cells must add up to the stratum size.
+stopifnot(with(agreement, Both_MH + A_MH_to_B_MUH + A_MUH_to_B_MH + Both_MUH == N))
 
-cat("\n=== Prevalence of MH/MUH by definition and BMI category ===\n")
+# -- Prevalence of MH/MUH by definition and BMI category ----------------------
+
+prevalence_summary <- agreement %>%
+  transmute(
+    Stratum,
+    N_txt    = fmt_n(N),
+    defA_MH  = fmt_np(A_MH_n,  N),
+    defA_MUH = fmt_np(A_MUH_n, N),
+    defB_MH  = fmt_np(B_MH_n,  N),
+    defB_MUH = fmt_np(B_MUH_n, N),
+    `Diff MH (B-A), pp` = formatC(Diff_MH_pp, format = "f", digits = 1)
+  ) %>%
+  rename(N = N_txt)
+
+cat("\n=== Prevalence of MH/MUH by definition and BMI category (n, % of stratum) ===\n")
 print(as.data.frame(prevalence_summary), row.names = FALSE)
 
-cat("\n=== Reclassification between Definition A and Definition B by BMI category ===\n")
+# -- 2 x 2 tables --------------------------------------------------------------
+
+cat("\n=== Cross-classification (rows = Definition A, columns = Definition B) ===\n")
+for (nm in panel_order) {
+  r <- agreement %>% filter(Stratum == nm)
+  cat("\n", nm, " (N = ", fmt_n(r$N), ")\n", sep = "")
+  tab_print <- matrix(
+    fmt_n(c(r$Both_MH, r$A_MH_to_B_MUH, r$A_MUH_to_B_MH, r$Both_MUH)),
+    nrow = 2, byrow = TRUE,
+    dimnames = list(c("A: MH", "A: MUH"), c("B: MH", "B: MUH"))
+  )
+  print(noquote(tab_print))
+}
+
+# -- Agreement and discordance -----------------------------------------------
+
+reclassification_summary <- agreement %>%
+  transmute(
+    Stratum,
+    N_txt             = fmt_n(N),
+    Both_MH           = fmt_np(Both_MH, N),
+    A_MH_to_B_MUH     = fmt_np(A_MH_to_B_MUH, N),
+    A_MUH_to_B_MH     = fmt_np(A_MUH_to_B_MH, N),
+    Both_MUH          = fmt_np(Both_MUH, N),
+    Agreement         = fmt_np(Concordant_n, N),
+    Discordance_total = fmt_np(Discordant_n, N)
+  ) %>%
+  rename(N = N_txt)
+
+cat("\n=== Agreement and discordance between definitions (n, % of stratum) ===\n")
 print(as.data.frame(reclassification_summary), row.names = FALSE)
+
+# -- Cohen's kappa ---------------------------------------------------------------
+
+kappa_summary <- agreement %>%
+  transmute(
+    Stratum,
+    `Kappa (95% CI)`    = sprintf("%.2f (%.2f-%.2f)", Kappa, Kappa_lo, Kappa_hi),
+    `Kappa (3 decimals)` = sprintf("%.3f (%.3f-%.3f)", Kappa, Kappa_lo, Kappa_hi),
+    z                   = formatC(Kappa_z, format = "f", digits = 1),
+    `p (exact)`         = fmt_p_scientific(Kappa_log10p),
+    `p (journal)`       = fmt_p_journal(10^Kappa_log10p)
+  )
+
+cat("\n=== Cohen's kappa (95% CI; Fleiss-Cohen-Everitt variance) ===\n")
+print(as.data.frame(kappa_summary), row.names = FALSE)
+
+# -- McNemar's test ------------------------------------------------------------
+
+mcnemar_summary <- agreement %>%
+  transmute(
+    Stratum,
+    `Discordant pairs (A MUH->B MH / A MH->B MUH)` =
+      paste0(fmt_n(A_MUH_to_B_MH), " / ", fmt_n(A_MH_to_B_MUH)),
+    `Chi-square (df)` = paste0(formatC(McNemar_chi2, format = "f", digits = 1),
+                               " (", McNemar_df, ")"),
+    `p (exact)`       = fmt_p_scientific(McNemar_log10p),
+    `p (journal)`     = fmt_p_journal(10^McNemar_log10p)
+  )
+
+cat("\n=== McNemar's test (chi-square with continuity correction) ===\n")
+print(as.data.frame(mcnemar_summary), row.names = FALSE)
+
+cat("\nNotes:\n",
+    "- 'p (exact)' is computed on the log scale to avoid loss of precision;\n",
+    "  'p (journal)' gives two significant figures (at most four decimal\n",
+    "  places), or <0.0001.\n",
+    "- McNemar's test compares the proportion classified as MH under each\n",
+    "  definition within the same participants, using only discordant pairs.\n",
+    sep = "")
