@@ -2,7 +2,7 @@
 
 R code for all analyses in:
 
-> Ruiz-Ballesteros AI, Martinez JA, Kuri-Morales P, et al. Metabolic Health Definitions and Cardiometabolic Risk Stratification in Mexican Adults of the oriGen Project.
+> Ruiz-Ballesteros AI, Martinez JA, Kuri-Morales P, et al. Metabolic Health Definitions and Cardiometabolic Risk in Mexican Adults of the oriGen Project.
 
 ## Overview
 
